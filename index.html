@@ -1,312 +1,376 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang='zh-CN'>
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset='UTF-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <title>comic</title>
+    <style>
+        html, body {
+            margin: 0;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .container {
+            position: fixed;
+            inset: 0;
+        }
+
+        /* 外层只负责位置和大小(transform)，里层 .shape 负责造型和碰撞动画 */
+        .comic {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 200px;
+            height: 200px;
+            transform-origin: top left;
+            will-change: transform;
+            cursor: pointer;
+        }
+
+        .shape {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #fd8;
+            border-radius: 50%;
+            box-shadow: 3px 8px 20px 2px rgba(0, 0, 0, 0.3),
+                /* 内阴影 */
+                0px 0px 20px 10px rgba(238, 170, 85, 0.8) inset;
+            transform-origin: 50% 50%;
+        }
+
+        /* 碰撞时被撞扁再弹回来 */
+        .shape.hit {
+            animation: squash 0.35s ease-out;
+        }
+
+        @keyframes squash {
+            0%   { transform: scale(1, 1); }
+            25%  { transform: scale(1.22, 0.78); }
+            55%  { transform: scale(0.9, 1.1); }
+            80%  { transform: scale(1.05, 0.96); }
+            100% { transform: scale(1, 1); }
+        }
+
+        /* 碰撞冒出来的字 */
+        .pop {
+            position: absolute;
+            pointer-events: none;
+            font: bold 22px sans-serif;
+            color: #c0392b;
+            text-shadow: 0 0 4px #fff, 0 0 4px #fff;
+            white-space: nowrap;
+            animation: pop 0.8s ease-out forwards;
+        }
+
+        @keyframes pop {
+            0%   { transform: translate(-50%, -50%) scale(0.5) rotate(-10deg); opacity: 1; }
+            30%  { transform: translate(-50%, -80%) scale(1.3) rotate(8deg); opacity: 1; }
+            100% { transform: translate(-50%, -200%) scale(1) rotate(0deg); opacity: 0; }
+        }
+
+        .hint {
+            position: fixed;
+            bottom: 10px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font: 14px sans-serif;
+            color: #b58a2b;
+            pointer-events: none;
+        }
+
+        /* 嘴：加厚了 */
+        .mouth {
+            width: 80%;
+            height: 70%;
+            border-bottom: 0.7rem solid rgb(80, 64, 31);
+            border-left: 0px solid transparent;
+            border-right: 0 solid transparent;
+            border-radius: 50% / 50%;
+            position: absolute;
+            bottom: 10%;
+            left: 10%;
+            box-sizing: border-box;
+        }
+
+        .eye {
+            position: absolute;
+            height: 100%;
+            width: 100%;
+            top: 50%;
+            transform: translate(-50%, -25%) rotate(45deg);
+        }
+
+        .eye_left {
+            left: 20%;
+        }
+
+        .eye_right {
+            left: 80%;
+        }
+
+        .eye1 {
+            position: absolute;
+            top: 1.5%;
+            left: 1.5%;
+            width: 38%;
+            height: 38%;
+            overflow: hidden;
+        }
+
+        .eye1::before {
+            content: "";
+            width: 300%;
+            height: 300%;
+            position: absolute;
+            border: 0.75rem solid #fff;
+            border-radius: 150%;
+        }
+
+        .eye2 {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 70px;
+            height: 70px;
+            overflow: hidden;
+        }
+
+        .eye3 {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            width: 65px;
+            height: 65px;
+            overflow: hidden;
+        }
+
+        .eye2::before,
+        .eye3::before {
+            content: "";
+            width: 300px;
+            height: 300px;
+            position: absolute;
+            border: 5px solid #fb7;
+            border-radius: 120px;
+        }
+
+        .eye4 {
+            position: absolute;
+            top: 72px;
+            left: 9px;
+            width: 24px;
+            height: 12px;
+            overflow: hidden;
+            transform: rotate(-160deg);
+        }
+
+        .eye5 {
+            position: absolute;
+            top: 15px;
+            left: 66px;
+            width: 24px;
+            height: 12px;
+            overflow: hidden;
+            transform: rotate(70deg);
+        }
+
+        .eye4::before,
+        .eye5::before {
+            content: "";
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            border: 5px solid #fb7;
+            border-radius: 120px;
+        }
+
+        .eye6 {
+            position: absolute;
+            top: 62px;
+            left: 17px;
+            width: 15px;
+            height: 15px;
+            background: rgb(37, 37, 37);
+            border-radius: 10px;
+        }
+    </style>
 </head>
 
 <body>
-    <div class="container"></div>
+    <div class='container' id='container'></div>
+    <div class='hint'>点空白处多一个滑稽，点滑稽让它消失，让它们互相撞一撞</div>
+
+    <script>
+        (function () {
+            var BASE = 200;                 // 滑稽原始尺寸，缩放靠 scale
+            var container = document.getElementById('container');
+            var faces = [];
+            var W = window.innerWidth;
+            var H = window.innerHeight;
+            var words = ['哎哟', 'duang', '滑稽', '嘿嘿', '别撞我', '疼', '咚'];
+
+            function rand(min, max) {
+                return Math.random() * (max - min) + min;
+            }
+
+            // 构造一个滑稽的 DOM
+            function createComic() {
+                var comic = document.createElement('div');
+                comic.className = 'comic';
+
+                var shape = document.createElement('div');
+                shape.className = 'shape';
+
+                var mouth = document.createElement('div');
+                mouth.className = 'mouth';
+                shape.appendChild(mouth);
+
+                ['eye_left', 'eye_right'].forEach(function (side) {
+                    var eye = document.createElement('div');
+                    eye.className = 'eye ' + side;
+                    for (var i = 1; i <= 6; i++) {
+                        var part = document.createElement('div');
+                        part.className = 'eye' + i;
+                        eye.appendChild(part);
+                    }
+                    shape.appendChild(eye);
+                });
+
+                comic.appendChild(shape);
+                return { comic: comic, shape: shape };
+            }
+
+            function addFace(cx, cy) {
+                var scale = rand(0.35, 1);
+                var size = BASE * scale;
+                var parts = createComic();
+                container.appendChild(parts.comic);
+
+                var speed = rand(1.2, 3.2);
+                var angle = rand(0, Math.PI * 2);
+                var face = {
+                    el: parts.comic,
+                    shape: parts.shape,
+                    scale: scale,
+                    size: size,
+                    r: size / 2,
+                    m: size * size,   // 质量按面积算，大的撞小的更有分量
+                    x: cx == null ? rand(0, Math.max(1, W - size)) : Math.min(Math.max(0, cx - size / 2), W - size),
+                    y: cy == null ? rand(0, Math.max(1, H - size)) : Math.min(Math.max(0, cy - size / 2), H - size),
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    lastHit: 0
+                };
+
+                parts.comic.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    container.removeChild(parts.comic);
+                    faces.splice(faces.indexOf(face), 1);
+                });
+
+                faces.push(face);
+            }
+
+            // 碰撞效果：被撞扁一下 + 冒一个字
+            function hitEffect(f, px, py, now) {
+                if (now - f.lastHit < 300) return;
+                f.lastHit = now;
+                f.shape.classList.remove('hit');
+                void f.shape.offsetWidth;   // 强制重排以便重新播放动画
+                f.shape.classList.add('hit');
+
+                var pop = document.createElement('div');
+                pop.className = 'pop';
+                pop.textContent = words[Math.floor(Math.random() * words.length)];
+                pop.style.left = px + 'px';
+                pop.style.top = py + 'px';
+                pop.addEventListener('animationend', function () {
+                    if (pop.parentNode) pop.parentNode.removeChild(pop);
+                });
+                container.appendChild(pop);
+            }
+
+            function collide(a, b, now) {
+                var ax = a.x + a.r, ay = a.y + a.r;
+                var bx = b.x + b.r, by = b.y + b.r;
+                var dx = bx - ax, dy = by - ay;
+                var minDist = a.r + b.r;
+                var distSq = dx * dx + dy * dy;
+                if (distSq >= minDist * minDist) return;
+
+                var dist = Math.sqrt(distSq) || 0.0001;
+                var nx = dx / dist, ny = dy / dist;
+
+                // 先把重叠的部分推开，质量大的移动得少
+                var overlap = minDist - dist;
+                var total = a.m + b.m;
+                a.x -= nx * overlap * (b.m / total);
+                a.y -= ny * overlap * (b.m / total);
+                b.x += nx * overlap * (a.m / total);
+                b.y += ny * overlap * (a.m / total);
+
+                // 沿法线方向做弹性碰撞
+                var dvn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                if (dvn >= 0) return;   // 已经在分开了
+                var j = -2 * dvn / (1 / a.m + 1 / b.m);
+                a.vx -= (j / a.m) * nx;
+                a.vy -= (j / a.m) * ny;
+                b.vx += (j / b.m) * nx;
+                b.vy += (j / b.m) * ny;
+
+                if (-dvn > 0.4) {
+                    var px = ax + nx * a.r;
+                    var py = ay + ny * a.r;
+                    hitEffect(a, px, py, now);
+                    hitEffect(b, px, py, now);
+                }
+            }
+
+            function tick(now) {
+                var i, j, f;
+
+                for (i = 0; i < faces.length; i++) {
+                    f = faces[i];
+                    f.x += f.vx;
+                    f.y += f.vy;
+                    if (f.x <= 0) { f.x = 0; f.vx = Math.abs(f.vx); }
+                    if (f.x >= W - f.size) { f.x = W - f.size; f.vx = -Math.abs(f.vx); }
+                    if (f.y <= 0) { f.y = 0; f.vy = Math.abs(f.vy); }
+                    if (f.y >= H - f.size) { f.y = H - f.size; f.vy = -Math.abs(f.vy); }
+                }
+
+                for (i = 0; i < faces.length; i++) {
+                    for (j = i + 1; j < faces.length; j++) {
+                        collide(faces[i], faces[j], now);
+                    }
+                }
+
+                for (i = 0; i < faces.length; i++) {
+                    f = faces[i];
+                    f.el.style.transform = 'translate(' + f.x + 'px,' + f.y + 'px) scale(' + f.scale + ')';
+                }
+
+                requestAnimationFrame(tick);
+            }
+
+            window.addEventListener('resize', function () {
+                W = window.innerWidth;
+                H = window.innerHeight;
+            });
+
+            container.addEventListener('click', function (e) {
+                addFace(e.clientX, e.clientY);
+            });
+
+            var count = Math.floor(rand(5, 16));
+            for (var k = 0; k < count; k++) addFace();
+            requestAnimationFrame(tick);
+        })();
+    </script>
 </body>
-
-<script>
-    var quantity = Math.floor( Math.random() * 20 ) + 1;
-
-    var comicWidth = 200;
-    var offset = 1;
-    var timeInterval = 15;
-
-    var comicHeight = comicWidth;
-    var height = window.innerHeight;
-    var width = window.innerWidth;
-    window.onload = function() {
-        init();
-
-        setInterval(function(){
-            resize();
-            move();
-        }, timeInterval);
-
-        function resize() {
-            height = window.innerHeight;
-            width = window.innerWidth;
-        }
-
-        function move() {
-            var comics = document.querySelectorAll('.comic');
-            for (var i = 0; i < comics.length; i++) {
-                moveItem(comics[i], offset);
-            }
-        }
-
-        function moveItem(element, offset){
-            var itemWidth = parseInt(element.style.width, 10);
-            var itemScale = itemWidth * element.scale;
-            var style = element.style;
-
-            var xaxis = element.xaxis;
-            var yaxis = element.yaxis;
-
-            var top = parseInt(style.top, 10);
-            var left = parseInt(style.left, 10);
-
-            if(element.xaxis){
-                style.left = compute(left, offset);
-            }
-            if(!element.xaxis){
-                style.left = compute(left, -offset);
-            }
-            if(left <= 0){
-                element.xaxis = true;
-            }
-            if(left >= width - itemScale){
-                element.xaxis = false;
-            }
-            if(element.yaxis){
-                style.top = compute(top, offset);
-            }
-            if(!element.yaxis){
-                style.top = compute(top, -offset);
-            }
-            if(top <= 0){
-                element.yaxis = true;
-            }
-            if(top >= height - itemScale){
-                element.yaxis = false;
-            }
-        }
-
-        function compute(m, n) {
-            return (m + n) + 'px';
-        }
-    }
-
-
-
-    function init() {
-        appendComic(quantity);
-        initComics();
-    }
-
-    function initComics() {
-        var comics = document.querySelectorAll('.comic');
-        for (var i = 0; i < comics.length; i++) {
-            var style = comics[i].style;
-            comics[i].xaxis = Math.random() >= 0.5;
-            comics[i].yaxis = Math.random() >= 0.5;
-            style.position = 'absolute';
-            style.width = comicWidth + 'px';
-            style.height = comicHeight + 'px';
-            style.left = Math.random() * (width - comicWidth) + 'px';
-            style.top = Math.random() * (height - comicHeight) + 'px';
-        }
-    }
-
-    function appendComic(quantity) {
-        for (var index = 0; index < quantity; index++) {
-            var comicNode = document.createElement('div');
-            comicNode.classList.add('comic');
-
-            var scale = Math.random();
-            comicNode.scale = scale;
-            comicNode.style.transform = 'scale(' + scale + ')'
-            comicNode.style.transformOrigin = 'top left';
-
-            var mouth = document.createElement('div');
-            mouth.classList.add('mouth');
-
-            var left_eye = document.createElement('div');
-            left_eye.classList.add('eye');
-            left_eye.classList.add('eye_left');
-
-            var right_eye = document.createElement('div');
-            right_eye.classList.add('eye');
-            right_eye.classList.add('eye_right');
-
-            var left_eye1 = document.createElement('div');
-            left_eye1.classList.add('eye1');
-            var left_eye2 = document.createElement('div');
-            left_eye2.classList.add('eye2');
-            var left_eye3 = document.createElement('div');
-            left_eye3.classList.add('eye3');
-            var left_eye4 = document.createElement('div');
-            left_eye4.classList.add('eye4');
-            var left_eye5 = document.createElement('div');
-            left_eye5.classList.add('eye5');
-            var left_eye6 = document.createElement('div');
-            left_eye6.classList.add('eye6');
-
-            var right_eye1 = document.createElement('div');
-            right_eye1.classList.add('eye1');
-            var right_eye2 = document.createElement('div');
-            right_eye2.classList.add('eye2');
-            var right_eye3 = document.createElement('div');
-            right_eye3.classList.add('eye3');
-            var right_eye4 = document.createElement('div');
-            right_eye4.classList.add('eye4');
-            var right_eye5 = document.createElement('div');
-            right_eye5.classList.add('eye5');
-            var right_eye6 = document.createElement('div');
-            right_eye6.classList.add('eye6');
-
-            left_eye.appendChild(left_eye1);
-            left_eye.appendChild(left_eye2);
-            left_eye.appendChild(left_eye3);
-            left_eye.appendChild(left_eye4);
-            left_eye.appendChild(left_eye5);
-            left_eye.appendChild(left_eye6)
-
-            right_eye.appendChild(right_eye1);
-            right_eye.appendChild(right_eye2);
-            right_eye.appendChild(right_eye3);
-            right_eye.appendChild(right_eye4);
-            right_eye.appendChild(right_eye5);
-            right_eye.appendChild(right_eye6);
-
-            comicNode.appendChild(mouth);
-
-            comicNode.appendChild(left_eye);
-            comicNode.appendChild(right_eye);
-
-            document.querySelector('.container').appendChild(comicNode);
-        }
-    }
-
-</script>
-
-<style>
-    .container {
-        width: 100%;
-        height: 100%;
-    }
-
-    .comic {
-        background: #fd8;
-        border-radius: 50%;
-        box-shadow: 3px 8px 20px 2px rgba(0, 0, 0, 0.3), 
-                        /* 内阴影 */
-                        0px 0px 20px 10px rgba(238, 170, 85, 0.8)inset;
-        /* position: absolute; */
-        transform-origin: 50% 100%;
-        animation: rotate3 0.5s infinite linear;
-    }
-
-    .mouth {
-        width: 80%;
-        height: 70%;
-        border-bottom: 0.3rem solid rgb(80, 64, 31);
-        border-left: 0px solid transparent;
-        border-right: 0 solid transparent;
-        border-radius: 50% / 50%;
-        position: absolute;
-        bottom: 12.5%;
-        left: 10%;
-    }
-
-    .eye {
-        position: absolute;
-        height: 100%;
-        width: 100%;
-        top: 50%;
-        transform: translate(-50%, -25%) rotate(45deg);
-    }
-
-    .eye_left {
-        left: 20%;
-    }
-
-    .eye_right {
-        left: 80%;
-    }
-
-    .eye1 {
-        position: absolute;
-        top: 1.5%;
-        left: 1.5%;
-        width: 38%;
-        height: 38%;
-        overflow: hidden;
-    }
-
-    .eye1::before {
-        content: "";
-        width: 300%;
-        height: 300%;
-        position: absolute;
-        border: 0.75rem solid #fff;
-        border-radius: 150%;
-    }
-
-    .eye2 {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 70px;
-        height: 70px;
-        overflow: hidden;
-    }
-
-    .eye3 {
-        position: absolute;
-        top: 14px;
-        left: 14px;
-        width: 65px;
-        height: 65px;
-        overflow: hidden;
-    }
-
-    .eye2::before,
-    .eye3::before {
-        content: "";
-        width: 300px;
-        height: 300px;
-        position: absolute;
-        border: 5px solid #fb7;
-        border-radius: 120px;
-    }
-
-    .eye4 {
-        position: absolute;
-        top: 72px;
-        left: 9px;
-        width: 24px;
-        height: 12px;
-        overflow: hidden;
-        transform: rotate(-160deg);
-    }
-
-    .eye5 {
-        position: absolute;
-        top: 15px;
-        left: 66px;
-        width: 24px;
-        height: 12px;
-        overflow: hidden;
-        transform: rotate(70deg);
-    }
-
-    .eye4::before,
-    .eye5::before {
-        content: "";
-        position: absolute;
-        width: 14px;
-        height: 14px;
-        border: 5px solid #fb7;
-        border-radius: 120px;
-    }
-
-    .eye6 {
-        position: absolute;
-        top: 62px;
-        left: 17px;
-        width: 15px;
-        height: 15px;
-        background: rgb(37, 37, 37);
-        border-radius: 10px;
-    }
-
-</style>
 
 </html>
